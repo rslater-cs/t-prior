@@ -110,6 +110,8 @@ def train(run, args, checkpoint, stopping):
 
     progress = Progress()
     if checkpoint is not None:
+        saved_batch_size = checkpoint.get("config", {}).get("batch_size", args.batch_size)
+        batch_size_changed = saved_batch_size != args.batch_size
         model.load_state_dict(checkpoint["model"])
         optimizer.load_state_dict(checkpoint["optimizer"])
         if "progress" in checkpoint:
@@ -118,9 +120,22 @@ def train(run, args, checkpoint, stopping):
             torch.set_rng_state(checkpoint["torch_rng"])
             if accelerator is not None and checkpoint.get("rng_device") == device.type:
                 accelerator.set_rng_state(checkpoint["accelerator_rng"], device)
+            if batch_size_changed:
+                progress.batch = 0
+                progress.epoch_loss_sum = 0.0
+                progress.epoch_tokens = 0
+                progress.running_loss = 0.0
+                progress.running_steps = 0
+                print("Batch size changed; restarting the current epoch from its beginning")
         else:
             step = checkpoint["step"]
-            completed_epochs, batch = divmod(step, steps_per_epoch)
+            if batch_size_changed:
+                old_steps_per_epoch = math.ceil(len(dataset["train"]) / saved_batch_size)
+                completed_epochs = step // old_steps_per_epoch
+                batch = 0
+                print("Batch size changed; restarting the current epoch from its beginning")
+            else:
+                completed_epochs, batch = divmod(step, steps_per_epoch)
             progress = Progress(epoch=completed_epochs + 1, batch=batch, step=step,
                                 best_val=checkpoint["val_loss"], val_loss=checkpoint["val_loss"])
             print("Legacy checkpoint restored using its saved step and optimizer state")

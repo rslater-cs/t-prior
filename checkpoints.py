@@ -18,7 +18,7 @@ from config import DEFAULTS, grouped_config, make_config, read_config
 
 RUN_DIRECTORY = re.compile(r"\d{4}:\d{2}:\d{2}_\d{2}:\d{2}:\d{2}")
 MUTABLE_ON_RESUME = {"runs_dir", "resume", "epochs", "poll_minutes", "device", "num_workers",
-                     "prepared_data_dir"}
+                     "prepared_data_dir", "batch_size", "eval_every", "eval_batches"}
 
 
 def run_folders(root):
