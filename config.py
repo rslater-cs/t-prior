@@ -39,6 +39,7 @@ CONFIG_SECTIONS = {
     },
     "train": {
         "epochs": "epochs", "batch_size": "batch_size", "num_workers": "num_workers",
+        "precision": "precision",
         "learning_rate": "lr", "prior_lr_multiplier": "prior_lr_multiplier",
         "weight_decay": "weight_decay", "eval_every": "eval_every", "eval_batches": "eval_batches",
     },
@@ -140,6 +141,8 @@ def make_config(overrides, saved=None):
         raise ValueError("seed is outside PyTorch's supported range")
     if config["dropout"] > 1 or config["d_model"] % config["n_heads"]:
         raise ValueError("dropout must be at most 1 and d_model must be divisible by n_heads")
+    if config["precision"] not in {"fp32", "fp16", "bf16"}:
+        raise ValueError("precision must be one of: fp32, fp16, bf16")
     name = config["run_name"]
     if name is not None and (name in {"auto", "none", ".", ".."} or "/" in name or "\x00" in name):
         raise ValueError("run_name must be a name, with no path separators or reserved resume values")

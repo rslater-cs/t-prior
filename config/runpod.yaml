@@ -1,6 +1,6 @@
 runtime:
   # auto tries CUDA (including ROCm), then Intel XPU, then CPU.
-  device: gpu
+  device: auto
 
 project:
   run_name: null
@@ -33,15 +33,16 @@ cache:
 model:
   block_size: 128
   prior_len: 8192
-  d_model: 64
+  d_model: 32
   n_blocks: 1
   n_heads: 4
   dropout: 0.1
 
 train:
   epochs: 5
-  batch_size: 32
-  num_workers: 0
+  batch_size: 192
+  num_workers: 4
+  precision: bf16
   learning_rate: 0.0003
   prior_lr_multiplier: 1.0
   weight_decay: 0.1

@@ -9,6 +9,7 @@ import shutil
 import signal
 import tempfile
 import time
+from contextlib import nullcontext
 
 import torch
 import torch.nn.functional as F
@@ -53,18 +54,28 @@ def perplexity(loss):
         return math.inf
 
 
-def batch_loss(model, batch, device):
+def autocast_context(device, precision):
+    if precision == "fp32":
+        return nullcontext()
+    if precision == "fp16" and device.type != "cuda":
+        raise ValueError("fp16 precision currently requires a CUDA device; use bf16 or fp32")
+    dtype = torch.float16 if precision == "fp16" else torch.bfloat16
+    return torch.autocast(device_type=device.type, dtype=dtype)
+
+
+def batch_loss(model, batch, device, precision):
     x = batch["input_ids"].to(device, non_blocking=True)
     y = batch["labels"].to(device, non_blocking=True)
-    logits = model(x)
-    return F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1), ignore_index=-100)
+    with autocast_context(device, precision):
+        logits = model(x)
+        return F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1), ignore_index=-100)
 
 
 @torch.no_grad()
-def evaluate(model, loader, device, max_batches):
+def evaluate(model, loader, device, max_batches, precision):
     model.eval()
     batches = loader if max_batches is None else islice(loader, max_batches)
-    losses = [batch_loss(model, batch, device).item() for batch in batches]
+    losses = [batch_loss(model, batch, device, precision).item() for batch in batches]
     model.train()
     return sum(losses) / len(losses)
 
@@ -87,6 +98,10 @@ def train(run, args, checkpoint, stopping):
         raise ValueError(f"Requested {device} but PyTorch cannot access that accelerator")
     if accelerator is not None:
         accelerator.set_device(device.index or 0)
+    if args.precision == "bf16" and device.type == "cuda" and not torch.cuda.is_bf16_supported():
+        raise ValueError("bf16 precision was requested, but this CUDA device does not support bfloat16")
+    if args.precision == "fp16" and device.type != "cuda":
+        raise ValueError("fp16 precision currently requires a CUDA device; use bf16 or fp32")
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     print(f"Run directory: {run}", flush=True)
@@ -107,6 +122,7 @@ def train(run, args, checkpoint, stopping):
     print(f"Learned prior: {tuple(model.prior_tokens.shape)} "
           f"({model.prior_tokens.numel():,} trainable parameters)")
     optimizer = make_optimizer(model, args)
+    scaler = torch.cuda.amp.GradScaler(enabled=args.precision == "fp16") if device.type == "cuda" else None
 
     progress = Progress()
     if checkpoint is not None:
@@ -173,11 +189,18 @@ def train(run, args, checkpoint, stopping):
             for batch in loader:
                 if stopping():
                     break
-                loss = batch_loss(model, batch, device)
                 optimizer.zero_grad(set_to_none=True)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                optimizer.step()
+                loss = batch_loss(model, batch, device, args.precision)
+                if scaler is not None and args.precision == "fp16":
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(optimizer)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    optimizer.step()
 
                 value = loss.item()
                 tokens = batch["labels"].numel()
@@ -194,7 +217,7 @@ def train(run, args, checkpoint, stopping):
 
                 end_of_epoch = progress.batch == steps_per_epoch
                 if end_of_epoch or progress.step % args.eval_every == 0:
-                    val = evaluate(model, valid_loader, device, args.eval_batches)
+                    val = evaluate(model, valid_loader, device, args.eval_batches, args.precision)
                     progress.val_loss = val
                     tqdm.write(f"epoch={epoch} step={progress.step} train_loss="
                                f"{progress.running_loss / progress.running_steps:.4f} "

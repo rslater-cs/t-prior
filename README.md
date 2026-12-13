@@ -33,7 +33,7 @@ python train.py --config config/default.yaml
 python train.py --config config/default.yaml --max-train-samples 2000 --max-eval-samples 200 --epochs 1 --batch-size 8
 ```
 
-[config/default.yaml](config/default.yaml) groups settings by runtime, project, dataset, tokenizer, cache, model, training, and checkpoints. Add custom YAML files under `config/` with the settings you want to override. CLI flags take precedence over environment variables, followed by YAML and then defaults. Existing flat YAML files and overrides such as `TPRIOR_BATCH_SIZE=8` still work. Relative paths in YAML resolve from that file's directory. CLI and environment paths resolve from the working directory.
+[config/default.yaml](config/default.yaml) groups settings by runtime, project, dataset, tokenizer, cache, model, training, and checkpoints. Set `train.precision` to `fp32`, `bf16`, or `fp16`; `fp32` is the default and `fp16` uses gradient scaling on CUDA. The RunPod config selects `bf16`. Add custom YAML files under `config/` with the settings you want to override. CLI flags take precedence over environment variables, followed by YAML and then defaults. Existing flat YAML files and overrides such as `TPRIOR_BATCH_SIZE=8` still work. Relative paths in YAML resolve from that file's directory. CLI and environment paths resolve from the working directory.
 
 ### Use a dataset already on disk
 
@@ -159,4 +159,5 @@ The random and uploaded prior choices are **analysis-time overrides**. They do n
 - The prior is static during a forward pass; it is not updated recurrently between blocks.
 - TinyStories provides only the text training examples. It does not supply prior tensors; the prior is learned end-to-end from the language-modelling objective.
 - Comparing a trained prior against random-prior overrides is useful as a diagnostic, but random prior values are not semantic context.
-- The current baseline uses full-precision attention and does not yet include mixed precision, LR scheduling, distributed training, or gradient accumulation.
+- Precision is configurable as `fp32`, `bf16`, or `fp16`. The default config uses `fp32`; the RunPod config uses `bf16`. `fp16` uses gradient scaling and currently requires CUDA.
+- The baseline does not yet include LR scheduling, distributed training, or gradient accumulation.
