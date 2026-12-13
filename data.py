@@ -39,19 +39,30 @@ def load_tokenizer(args, saved_tokenizer=None):
 
 
 def load_source_dataset(args):
-    source = Path(args.dataset_data_dir or args.dataset_name)
-    if args.dataset_data_dir is not None and not source.is_dir():
-        raise ValueError(f"dataset.data_dir must point to an existing directory: {source}")
-    if source.is_dir():
+    source = Path(args.dataset_data_dir) if args.dataset_data_dir is not None else None
+    if source is not None:
+        source.mkdir(parents=True, exist_ok=True)
         if (source / "dataset_dict.json").is_file():
             if args.dataset_files is not None:
                 raise ValueError("dataset.files is for raw files. The saved dataset already defines its splits")
             return load_from_disk(str(source))
         if (source / "state.json").is_file() and (source / "dataset_info.json").is_file():
             raise ValueError(f"Save train and eval splits together as a DatasetDict: {source}")
-        return load_dataset(str(source), name=args.dataset_config, data_files=args.dataset_files)
-    return load_dataset(args.dataset_name, name=args.dataset_config,
-                        revision=args.dataset_revision, data_files=args.dataset_files)
+        if any(source.iterdir()):
+            return load_dataset(str(source), name=args.dataset_config, data_files=args.dataset_files)
+
+    dataset = load_dataset(args.dataset_name, name=args.dataset_config,
+                           revision=args.dataset_revision, data_files=args.dataset_files)
+    if source is not None:
+        staging = Path(tempfile.mkdtemp(prefix=f".{source.name}-", dir=source.parent))
+        try:
+            saved_dataset = staging / "dataset"
+            dataset.save_to_disk(str(saved_dataset))
+            source.rmdir()
+            saved_dataset.rename(source)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+    return dataset
 
 
 def tokenize_dataset(args, tokenizer):
@@ -122,7 +133,7 @@ def training_data(args, run_dir):
     if args.prepared_data_dir:
         path = prepare_path(args)
         if not path.is_dir():
-            raise ValueError(f"Prepared data missing at {path}. Run train.py --prepare with these data settings")
+            prepare_data(args)
         tokenizer = load_tokenizer(args, path / "tokenizer")
         data = load_from_disk(str(path / "dataset"))
     else:
