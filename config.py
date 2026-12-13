@@ -76,7 +76,7 @@ def grouped_config(args):
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "config" / "default.yaml"
 DEFAULTS = read_config(DEFAULT_CONFIG_PATH)
-OPTIONAL_INTS = {"max_train_samples", "max_eval_samples"}
+OPTIONAL_INTS = {"max_train_samples", "max_eval_samples", "eval_batches"}
 OPTIONAL_STRINGS = {
     "run_name", "dataset_config", "dataset_revision", "tokenizer_revision",
     "dataset_data_dir", "prepared_data_dir",

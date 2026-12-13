@@ -63,7 +63,8 @@ def batch_loss(model, batch, device):
 @torch.no_grad()
 def evaluate(model, loader, device, max_batches):
     model.eval()
-    losses = [batch_loss(model, batch, device).item() for batch in islice(loader, max_batches)]
+    batches = loader if max_batches is None else islice(loader, max_batches)
+    losses = [batch_loss(model, batch, device).item() for batch in batches]
     model.train()
     return sum(losses) / len(losses)
 
