@@ -1,0 +1,4 @@
+ARG BASE_IMAGE=transformer-prior-base:nvidia
+FROM ${BASE_IMAGE}
+COPY docker/workspace.sh docker/run.sh /opt/transformer-prior/
+ENTRYPOINT ["/usr/bin/tini", "--", "/bin/bash", "/opt/transformer-prior/run.sh"]

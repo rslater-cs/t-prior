@@ -1,0 +1,52 @@
+runtime:
+  # auto tries CUDA (including ROCm), then Intel XPU, then CPU.
+  device: gpu
+
+project:
+  run_name: null
+  output_dir: /opt/transformer-prior/runs
+  resume: none
+  seed: 42
+
+dataset:
+  name: roneneldan/TinyStories
+  config: null
+  revision: null
+  # Existing local data files or a Hugging Face DatasetDict saved with save_to_disk().
+  data_dir: /workspace/datasets
+  files: null
+  train_split: train
+  eval_split: validation
+  text_column: text
+  # Limits count token chunks after preprocessing.
+  max_train_samples: null
+  max_eval_samples: null
+
+tokenizer:
+  name: gpt2
+  revision: null
+
+cache:
+  # Optional destination for the tokenized dataset and tokenizer.
+  directory: /workspace/cache
+
+model:
+  block_size: 128
+  prior_len: 8192
+  d_model: 64
+  n_blocks: 1
+  n_heads: 4
+  dropout: 0.1
+
+train:
+  epochs: 5
+  batch_size: 32
+  num_workers: 0
+  learning_rate: 0.0003
+  prior_lr_multiplier: 1.0
+  weight_decay: 0.1
+  eval_every: 5000
+  eval_batches: null
+
+checkpoint:
+  poll_minutes: 10

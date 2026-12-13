@@ -1,0 +1,4 @@
+ARG BASE_IMAGE=transformer-prior-base:cpu
+FROM ${BASE_IMAGE}
+COPY docker/workspace.sh docker/prepare.sh /opt/transformer-prior/
+ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/bin/bash", "/opt/transformer-prior/prepare.sh"]

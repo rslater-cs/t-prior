@@ -1,0 +1,8 @@
+ARG BASE_IMAGE=transformer-prior-base:nvidia
+FROM ${BASE_IMAGE}
+
+WORKDIR /opt/transformer-prior
+COPY . .
+
+# Keep the container alive so Runpod SSH can open an interactive shell.
+CMD ["sleep", "infinity"]
