@@ -42,6 +42,7 @@ model:
 train:
   epochs: 5
   batch_size: 192
+  auto_batch_size: true
   num_workers: 4
   precision: bf16
   learning_rate: 0.0003

@@ -42,6 +42,7 @@ model:
 train:
   epochs: 3
   batch_size: 32
+  auto_batch_size: false
   num_workers: 0
   precision: fp32
   learning_rate: 0.0003

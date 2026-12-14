@@ -39,7 +39,8 @@ CONFIG_SECTIONS = {
         "attn_include_x": "attn_include_x",
     },
     "train": {
-        "epochs": "epochs", "batch_size": "batch_size", "num_workers": "num_workers",
+        "epochs": "epochs", "batch_size": "batch_size", "auto_batch_size": "auto_batch_size",
+        "num_workers": "num_workers",
         "precision": "precision",
         "learning_rate": "lr", "prior_lr_multiplier": "prior_lr_multiplier",
         "weight_decay": "weight_decay", "eval_every": "eval_every", "eval_batches": "eval_batches",
@@ -138,6 +139,8 @@ def make_config(overrides, saved=None):
             raise ValueError(f"{key} must be a nonempty string")
     if type(config["attn_include_x"]) is not bool:
         raise ValueError("attn_include_x must be true or false")
+    if type(config["auto_batch_size"]) is not bool:
+        raise ValueError("auto_batch_size must be true or false")
     if config["dataset_files"] is not None and not isinstance(config["dataset_files"], dict):
         raise ValueError("dataset_files must map split names to paths, globs, or URLs")
     if not -(2**63) <= config["seed"] < 2**64:
@@ -162,7 +165,7 @@ def parse_config():
             parser.add_argument(flag, "--output-dir", dest=key, default=argparse.SUPPRESS)
         else:
             value_type = int if key in INTS | OPTIONAL_INTS else float if key in FLOATS else str
-            if key == "attn_include_x":
+            if key in {"attn_include_x", "auto_batch_size"}:
                 value_type = lambda value: yaml.safe_load(value)
             if key == "dataset_files":
                 value_type = yaml.safe_load

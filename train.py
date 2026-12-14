@@ -47,6 +47,100 @@ def make_optimizer(model, args):
     )
 
 
+def find_batch_size(model, args, max_batch_size, device, accelerator):
+    """Find the largest training batch that fits with a small VRAM reserve."""
+    if not args.auto_batch_size:
+        return
+    if device.type != "cuda":
+        print("Automatic batch sizing requires CUDA; using configured batch size "
+              f"{args.batch_size}", flush=True)
+        return
+
+    torch.cuda.synchronize(device)
+    total_memory = torch.cuda.get_device_properties(device).total_memory
+    memory_budget = int(total_memory * 0.95)
+    original_state = {name: value.detach().cpu().clone()
+                      for name, value in model.state_dict().items()}
+    cpu_rng = torch.get_rng_state()
+    cuda_rng = accelerator.get_rng_state(device)
+    original_training = model.training
+    best = 0
+    high = None
+    candidate = 1
+
+    def try_batch_size(batch_size):
+        optimizer = None
+        loss = None
+        inputs = None
+        labels = None
+        fits = False
+        peak_reserved = 0
+        try:
+            model.load_state_dict(original_state)
+            model.train()
+            optimizer = make_optimizer(model, args)
+            optimizer.zero_grad(set_to_none=True)
+            inputs = torch.zeros((batch_size, args.block_size), dtype=torch.long, device=device)
+            labels = torch.zeros_like(inputs)
+            torch.cuda.reset_peak_memory_stats(device)
+            loss = batch_loss(model, {"input_ids": inputs, "labels": labels},
+                              device, args.precision)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            torch.cuda.synchronize(device)
+            peak_reserved = torch.cuda.max_memory_reserved(device)
+            fits = peak_reserved <= memory_budget
+        except torch.cuda.OutOfMemoryError:
+            torch.cuda.synchronize(device)
+        finally:
+            if optimizer is not None:
+                del optimizer
+            model.zero_grad(set_to_none=True)
+            del loss, inputs, labels
+            torch.cuda.empty_cache()
+            model.load_state_dict(original_state)
+            torch.set_rng_state(cpu_rng)
+            accelerator.set_rng_state(cuda_rng, device)
+            model.train(original_training)
+        return fits, peak_reserved
+
+    while candidate <= max_batch_size:
+        fits, peak_reserved = try_batch_size(candidate)
+        print(f"Batch size probe: {candidate} {'fits' if fits else 'does not fit'}"
+              + (f" (peak reserved {peak_reserved / 1024**3:.2f} GiB)" if peak_reserved else ""),
+              flush=True)
+        if not fits:
+            high = candidate
+            break
+        best = candidate
+        if candidate == max_batch_size:
+            break
+        candidate = min(candidate * 2, max_batch_size)
+
+    if high is not None:
+        low = best + 1
+        upper = high - 1
+        while low <= upper:
+            candidate = (low + upper) // 2
+            fits, peak_reserved = try_batch_size(candidate)
+            print(f"Batch size probe: {candidate} {'fits' if fits else 'does not fit'}"
+                  + (f" (peak reserved {peak_reserved / 1024**3:.2f} GiB)" if peak_reserved else ""),
+                  flush=True)
+            if fits:
+                best = candidate
+                low = candidate + 1
+            else:
+                upper = candidate - 1
+
+    if best < 1:
+        raise ValueError("No training batch fits in CUDA memory with the 5% reserve; "
+                         "reduce block_size/model size or use a larger GPU")
+    args.batch_size = best
+    print(f"Using automatically selected batch size {best} "
+          f"(5% CUDA memory reserve; search capped at {max_batch_size})", flush=True)
+
+
 def perplexity(loss):
     try:
         return math.exp(loss)
@@ -111,8 +205,6 @@ def train(run, args, checkpoint, stopping):
     fingerprints = {split: dataset[split]._fingerprint for split in ("train", "eval")}
     if checkpoint is not None and checkpoint.get("data_fingerprints", fingerprints) != fingerprints:
         raise ValueError("Dataset fingerprints changed since the checkpoint")
-    steps_per_epoch = math.ceil(len(dataset["train"]) / args.batch_size)
-    valid_loader = eval_batches(dataset["eval"], args, device)
     model = PriorTransformer(
         vocab_size=len(tokenizer), d_model=args.d_model, n_blocks=args.n_blocks,
         n_heads=args.n_heads, max_seq_len=args.block_size,
@@ -122,6 +214,9 @@ def train(run, args, checkpoint, stopping):
     print(f"Parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
     print(f"Learned prior: {tuple(model.prior_tokens.shape)} "
           f"({model.prior_tokens.numel():,} trainable parameters)")
+    find_batch_size(model, args, len(dataset["train"]), device, accelerator)
+    steps_per_epoch = math.ceil(len(dataset["train"]) / args.batch_size)
+    valid_loader = eval_batches(dataset["eval"], args, device)
     optimizer = make_optimizer(model, args)
     scaler = torch.cuda.amp.GradScaler(enabled=args.precision == "fp16") if device.type == "cuda" else None
 
