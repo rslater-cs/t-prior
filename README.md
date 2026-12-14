@@ -76,7 +76,7 @@ python train.py --runs-dir /path/to/runs --resume experiment-a
 python train.py --resume './runs/2026:12:13_10:30:00' --epochs 5
 ```
 
-Use `resume: none` for a new run. With `resume: auto`, the trainer checks the newest timestamped run. It resumes an unfinished run or starts a fresh one. Supplying `run_name` scopes automatic resume to that name. Names are unique within `runs_dir`, so use a fresh name for a fresh run. To extend a finished run, resume it explicitly and increase `epochs`.
+Use `resume: none` for a new run. With `resume: auto`, the trainer checks the newest timestamped run. It resumes an unfinished run or starts a fresh one. Supplying `run_name` scopes automatic resume to that name. If a new run would reuse an existing name, the trainer chooses the next available numbered name (for example, `experiment_2`) and logs a warning. To extend a finished run, resume it explicitly and increase `epochs`.
 
 Resume loads the run's saved settings and restores the optimizer, batch position, and random state. You can change the epoch target, polling interval, device, worker count, and storage location. Existing `runs/tiny-stories/best.pt` files can be resumed by folder. Those checkpoints only record the global step, so exact pre-interruption shuffle and random state are unavailable for them.
 

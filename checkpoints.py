@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
+import logging
 import os
 from pathlib import Path
 import re
@@ -122,9 +123,18 @@ def select_run(args, root, names):
         if not run.is_dir():
             raise ValueError(f"Run folder or name not found: {args.resume}")
 
-    if run is None and args.run_name in names:
-        raise ValueError(f"Run name {args.run_name!r} already exists in {names[args.run_name]}")
     return run
+
+
+def available_run_name(name, names):
+    """Return the next unused numbered name in an existing run-name family."""
+    family = re.compile(rf"^{re.escape(name)}(?:_(\d+))?$")
+    count = sum(family.fullmatch(existing) is not None for existing in names)
+    candidate = f"{name}_{count + 1}"
+    while candidate in names:
+        count += 1
+        candidate = f"{name}_{count + 1}"
+    return candidate
 
 
 def create_run(root):
@@ -174,11 +184,16 @@ def open_run(args, overrides):
                     snapshot = read_config(run / "config.yaml")
                     finished = checkpoint["progress"]["epoch"] > snapshot["epochs"]
                 if args.resume == "auto" and finished:
-                    if args.run_name:
-                        raise ValueError(f"Run name {args.run_name!r} belongs to a completed run")
                     locks.close()
                     run, checkpoint = None, None
             if run is None:
+                if args.run_name in names:
+                    previous_name = args.run_name
+                    args.run_name = available_run_name(previous_name, names)
+                    logging.getLogger(__name__).warning(
+                        "Run name %r already exists; using %r for the new run",
+                        previous_name, args.run_name,
+                    )
                 run = create_run(root)
                 locks.enter_context(exclusive(run / ".training.lock"))
                 save_config(run, args)
