@@ -36,13 +36,16 @@ class Progress:
 
 
 def make_optimizer(model, args):
-    prior = [model.prior_tokens]
     other = [p for name, p in model.named_parameters() if name != "prior_tokens"]
+    groups = [{"params": other, "lr": args.lr}]
+    if model.prior_tokens.numel():
+        groups.append({
+            "params": [model.prior_tokens],
+            "lr": args.lr * args.prior_lr_multiplier,
+            "weight_decay": 0.0,
+        })
     return torch.optim.AdamW(
-        [
-            {"params": other, "lr": args.lr},
-            {"params": prior, "lr": args.lr * args.prior_lr_multiplier, "weight_decay": 0.0},
-        ],
+        groups,
         weight_decay=args.weight_decay,
     )
 

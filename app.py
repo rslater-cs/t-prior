@@ -175,15 +175,19 @@ if not x_ids:
     st.error("Input X must contain at least one token.")
 
 st.subheader("2. Learned prior P")
-prior_mode = st.radio(
-    "Prior source",
-    ["Checkpoint learned prior", "Upload prior tensor (.pt)", "Randomly initialise prior"],
-    horizontal=True,
+prior_sources = (
+    ["Checkpoint learned prior"] if max_p == 0 else
+    ["Checkpoint learned prior", "Upload prior tensor (.pt)", "Randomly initialise prior"]
 )
+prior_mode = st.radio("Prior source", prior_sources, horizontal=True)
 prior_override = None
 if prior_mode == "Checkpoint learned prior":
     prior_override = None
-    st.caption("Uses the trainable `model.prior_tokens` parameter loaded from the checkpoint.")
+    st.caption(
+        "This checkpoint has no prior slots."
+        if max_p == 0 else
+        "Uses the trainable `model.prior_tokens` parameter loaded from the checkpoint."
+    )
 elif prior_mode == "Upload prior tensor (.pt)":
     prior_upload = st.file_uploader("Choose prior tensor", type=["pt", "pth"], key="prior_tensor_file")
     if prior_upload:
@@ -202,13 +206,15 @@ elif prior_mode == "Randomly initialise prior":
     st.caption("This replaces the learned prior for this forward pass only; it does not update the checkpoint.")
 
 active_prior = model.prior_tokens.detach() if prior_override is None else prior_override.detach()
-st.write({
-    "prior shape": tuple(active_prior.shape),
-    "min": float(active_prior.min()),
-    "max": float(active_prior.max()),
-    "mean": float(active_prior.mean()),
-    "std": float(active_prior.std(unbiased=False)),
-})
+prior_stats = {"prior shape": tuple(active_prior.shape)}
+if active_prior.numel():
+    prior_stats.update({
+        "min": float(active_prior.min()),
+        "max": float(active_prior.max()),
+        "mean": float(active_prior.mean()),
+        "std": float(active_prior.std(unbiased=False)),
+    })
+st.write(prior_stats)
 
 if st.button("Run forward pass", type="primary", disabled=not bool(x_ids)):
     try:
@@ -287,6 +293,7 @@ else:
 
 st.subheader("4. Activation explorer")
 names = list(result["activations"].keys())
+names = [name for name in names if result["activations"][name].numel()]
 default_idx = names.index("learned_prior_parameter") if "learned_prior_parameter" in names else 0
 selected = st.selectbox("Captured tensor / module output", names, index=default_idx)
 tensor = result["activations"][selected]

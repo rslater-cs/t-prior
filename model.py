@@ -52,16 +52,23 @@ class PriorAttentionBlock(nn.Module):
             memory = normalized_prior
             attn_mask = None
 
-        attended, weights = self.attn(
-            query=q,
-            key=memory,
-            value=memory,
-            attn_mask=attn_mask,
-            need_weights=self.capture_attention,
-            average_attn_weights=False,
-        )
+        if memory.shape[1] == 0:
+            # An empty prior means "no prior". If X is excluded from memory
+            # too, skip this attention contribution rather than attending to
+            # an empty sequence.
+            attended = torch.zeros_like(x)
+            weights = None
+        else:
+            attended, weights = self.attn(
+                query=q,
+                key=memory,
+                value=memory,
+                attn_mask=attn_mask,
+                need_weights=self.capture_attention,
+                average_attn_weights=False,
+            )
         self.last_attention_weights = (
-            weights.detach() if self.capture_attention else None
+            weights.detach() if self.capture_attention and weights is not None else None
         )
         if self.capture_attention:
             # Match MultiheadAttention's key projection, then measure each
@@ -107,8 +114,8 @@ class PriorTransformer(nn.Module):
         super().__init__()
         if d_model % n_heads != 0:
             raise ValueError("d_model must be divisible by n_heads")
-        if max_prior_len < 1:
-            raise ValueError("max_prior_len must be at least 1")
+        if max_prior_len < 0:
+            raise ValueError("max_prior_len cannot be negative")
 
         self.max_seq_len = max_seq_len
         self.max_prior_len = max_prior_len

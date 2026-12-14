@@ -130,7 +130,8 @@ def make_config(overrides, saved=None):
         if value is None and key in OPTIONAL_STRINGS | OPTIONAL_INTS | {"dataset_files"}:
             continue
         if key in INTS | OPTIONAL_INTS:
-            if type(value) is not int or (key != "seed" and value < (0 if key == "num_workers" else 1)):
+            minimum = 0 if key in {"num_workers", "prior_len"} else 1
+            if type(value) is not int or (key != "seed" and value < minimum):
                 raise ValueError(f"Invalid integer for {key}: {value!r}")
         elif key in FLOATS:
             if type(value) not in (float, int) or not math.isfinite(value) or value < 0:

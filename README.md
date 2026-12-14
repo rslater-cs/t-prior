@@ -35,6 +35,20 @@ python train.py --config config/default.yaml --max-train-samples 2000 --max-eval
 
 [config/default.yaml](config/default.yaml) groups settings by runtime, project, dataset, tokenizer, cache, model, training, and checkpoints. Set `model.attn_include_x` to `false` to exclude the current input sequence from cross-attention memory, or pass `--attn-include-x false`. Set `train.precision` to `fp32`, `bf16`, or `fp16`; `fp32` is the default and `fp16` uses gradient scaling on CUDA. The RunPod config selects `bf16`. Set `train.auto_batch_size: true` (or pass `--auto-batch-size true`) to probe for the largest batch that fits on CUDA, leaving 5% of device memory as headroom. It is off in the default config and on in the RunPod config. The selected batch is logged and saved with the run. Add custom YAML files under `config/` with the settings you want to override. CLI flags take precedence over environment variables, followed by YAML and then defaults. Existing flat YAML files and overrides such as `TPRIOR_BATCH_SIZE=8` still work. Relative paths in YAML resolve from that file's directory. CLI and environment paths resolve from the working directory.
 
+### Run a training grid
+
+Use `sweep.py` with the same config and training flags as `train.py`. `--seed` and `--prior-len` accept multiple values; the script runs their Cartesian product sequentially and gives each cell a distinct run name. Other training flags are passed to `train.py` unchanged.
+
+```bash
+python sweep.py --config config/default.yaml --run-name prior-grid \
+  --seed 10 11 12 --prior-len 0 16 64 1024 \
+  --max-train-samples 10000 --max-eval-samples 200 \
+  --block-size 64 --d-model 64 --n-blocks 2 --n-heads 4 \
+  --batch-size 16 --epochs 3 --attn-include-x true
+```
+
+This launches 12 fresh runs named like `prior-grid_s10_p0`, grouped under one new batch directory beneath the configured runs directory. Each run gets its usual timestamped subdirectory, and its config records the grid-cell run name. Pass `--batch-dir /path/to/new-folder` to choose the exact batch folder; it must not already exist. The sweep stops if a run fails. Add `--dry-run` to print all generated commands without starting training.
+
 ### Use a dataset already on disk
 
 Set `dataset.data_dir` to the directory containing the dataset. The experiment can read a Hugging Face `DatasetDict` saved with `save_to_disk()` or a directory of supported files such as Parquet or JSON Lines. It reads the dataset from that directory. [Hugging Face dataset loading](https://huggingface.co/docs/datasets/loading)
@@ -134,6 +148,29 @@ python generate.py --prompt "Once upon a time"
 ```
 
 Generation uses the learned prior in the newest run's best checkpoint. Use `--checkpoint` to choose a specific file or `--runs-dir` to choose a different run root.
+
+## Evaluate prior contribution
+
+`evaluate.py` scores the checkpoint on the evaluation split configured for that run. Use one prior condition or compare all four against the same checkpoint and evaluation data:
+
+```bash
+python evaluate.py --checkpoint runs/my-run/best.pt --prior all
+python evaluate.py --checkpoint runs/my-run/best.pt --prior all --max-batches 20
+```
+
+The conditions are `learned`, `random`, `zero`, and `none`. The script reports token-averaged next-token NLL, perplexity, and top-1 accuracy. In `all` mode it also reports NLL change relative to the learned prior. `zero` retains the prior slots with zero vectors; `none` removes the slots. When `attn_include_x` is true, X remains in attention memory for all conditions. When it is false, `none` skips the attention contribution because no memory keys remain. Use the same held-out split when comparing runs; a higher NLL after removing the learned prior indicates it was helping predictions.
+
+The evaluator uses the dataset and tokenizer settings stored in the checkpoint. Override the evaluation batch size, sample limit, or device with `--batch-size`, `--max-eval-samples`, and `--device`. Use `--seed` to make the random prior reproducible.
+
+To train a no-prior baseline, set `--prior-len 0`. This removes prior slots while keeping ordinary X self-attention when `--attn-include-x true`. Match the data limits and model/training settings used for the prior model, then compare the two checkpoints' validation NLL:
+
+```bash
+python train.py --run-name no-prior --prior-len 0 --attn-include-x true \
+  --max-train-samples 10000 --max-eval-samples 200 \
+  --block-size 64 --d-model 64 --n-blocks 2 --n-heads 4 \
+  --batch-size 16 --epochs 3 --eval-every 50 --eval-batches 13 \
+  --dropout 0 --seed 42
+```
 
 ## Interactive inspector
 
