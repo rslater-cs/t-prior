@@ -117,6 +117,7 @@ def train(run, args, checkpoint, stopping):
         vocab_size=len(tokenizer), d_model=args.d_model, n_blocks=args.n_blocks,
         n_heads=args.n_heads, max_seq_len=args.block_size,
         max_prior_len=args.prior_len, dropout=args.dropout,
+        attn_include_x=args.attn_include_x,
     ).to(device)
     print(f"Parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
     print(f"Learned prior: {tuple(model.prior_tokens.shape)} "

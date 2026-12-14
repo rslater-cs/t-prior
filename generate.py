@@ -41,6 +41,7 @@ def main():
         n_blocks=cfg["n_blocks"], n_heads=cfg["n_heads"],
         max_seq_len=cfg["block_size"], max_prior_len=cfg["prior_len"],
         dropout=cfg.get("dropout", 0.0),
+        attn_include_x=cfg.get("attn_include_x", True),
     ).to(device)
     model.load_state_dict(ckpt["model"])
     model.eval()

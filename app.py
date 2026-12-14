@@ -130,6 +130,7 @@ if load_clicked:
             n_blocks=cfg["n_blocks"], n_heads=cfg["n_heads"],
             max_seq_len=cfg["block_size"], max_prior_len=cfg["prior_len"],
             dropout=cfg.get("dropout", 0.0),
+            attn_include_x=cfg.get("attn_include_x", True),
         ).to(dev)
         model.load_state_dict(ckpt["model"])
         model.eval()
@@ -262,10 +263,14 @@ with c2:
     head = st.selectbox("Attention head", range(result["attention"][layer].shape[1]),
                         format_func=lambda i: f"Head {i}")
 attn = result["attention"][layer][0, head]
-x_labels = result["x_tokens"] + [f"P[{i}]" for i in range(result["prior"].shape[0])]
+x_labels = ([*result["x_tokens"]] if cfg.get("attn_include_x", True) else []) + [
+    f"P[{i}]" for i in range(result["prior"].shape[0])
+]
 show_heatmap(attn, f"Block {layer} · Head {head}", x_labels=x_labels,
              y_labels=result["x_tokens"])
-st.caption("Rows are query positions in X. Columns are causal X keys followed by all learned-prior slots.")
+st.caption("Rows are query positions in X. Columns are causal X keys followed by all learned-prior slots."
+           if cfg.get("attn_include_x", True) else
+           "Rows are query positions in X. Columns are learned-prior slots only.")
 
 st.subheader("4. Activation explorer")
 names = list(result["activations"].keys())

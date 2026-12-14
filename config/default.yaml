@@ -37,6 +37,7 @@ model:
   n_blocks: 4
   n_heads: 4
   dropout: 0.1
+  attn_include_x: true
 
 train:
   epochs: 3

@@ -7,8 +7,8 @@ A small PyTorch decoder-only language model with a **shared, trainable prior-tok
 - `X`: text token IDs, embedded into `[B, T, D]`.
 - `P`: a learned `nn.Parameter` with shape `[S, D]`.
 - The same learned prior is shared across batch examples and visible in every transformer block.
-- Each block forms queries from the current sequence and keys/values from `concat(X, P)`.
-- Attention is causal over the current sequence. Every current-sequence query can attend to every prior slot.
+- Each block forms queries from the current sequence. The `model.attn_include_x` option controls whether keys/values come from `concat(X, P)` (`true`, the default) or from `P` alone (`false`).
+- When `X` is included, attention is causal over current-sequence keys and every query can attend to every prior slot. When excluded, each query attends only to the learned prior slots.
 - The prior is not text, not token IDs, and is not produced by the tokenizer.
 
 The model output is logits `[B, T, vocab_size]`; `return_hidden=True` returns `[B, T, D]`.
@@ -33,7 +33,7 @@ python train.py --config config/default.yaml
 python train.py --config config/default.yaml --max-train-samples 2000 --max-eval-samples 200 --epochs 1 --batch-size 8
 ```
 
-[config/default.yaml](config/default.yaml) groups settings by runtime, project, dataset, tokenizer, cache, model, training, and checkpoints. Set `train.precision` to `fp32`, `bf16`, or `fp16`; `fp32` is the default and `fp16` uses gradient scaling on CUDA. The RunPod config selects `bf16`. Add custom YAML files under `config/` with the settings you want to override. CLI flags take precedence over environment variables, followed by YAML and then defaults. Existing flat YAML files and overrides such as `TPRIOR_BATCH_SIZE=8` still work. Relative paths in YAML resolve from that file's directory. CLI and environment paths resolve from the working directory.
+[config/default.yaml](config/default.yaml) groups settings by runtime, project, dataset, tokenizer, cache, model, training, and checkpoints. Set `model.attn_include_x` to `false` to exclude the current input sequence from cross-attention memory, or pass `--attn-include-x false`. Set `train.precision` to `fp32`, `bf16`, or `fp16`; `fp32` is the default and `fp16` uses gradient scaling on CUDA. The RunPod config selects `bf16`. Add custom YAML files under `config/` with the settings you want to override. CLI flags take precedence over environment variables, followed by YAML and then defaults. Existing flat YAML files and overrides such as `TPRIOR_BATCH_SIZE=8` still work. Relative paths in YAML resolve from that file's directory. CLI and environment paths resolve from the working directory.
 
 ### Use a dataset already on disk
 
@@ -147,7 +147,7 @@ The inspector supports:
 - The checkpoint's learned prior, a `.pt` tensor override, or a fresh random prior for `P`.
 - `.pt` prior tensors shaped `[S,D]` or `[1,S,D]`; `D` must equal `d_model`, and `S` cannot exceed the configured prior length. A dict containing `prior_tokens`, `prior`, or `tensor` is also accepted.
 - Selection of any transformer block and attention head.
-- Per-head attention heatmaps. Rows are X query positions; columns are X keys followed by learned prior slots.
+- Per-head attention heatmaps. Rows are X query positions; columns follow `model.attn_include_x` and show either X keys plus prior slots or prior slots only.
 - Generic activation inspection via PyTorch forward hooks, including embeddings, layer norms, attention projections, MLP layers, block outputs, final norm, logits, and the prior parameter itself.
 - Tensor shape, statistics, heatmap and downloadable `.pt` activation.
 

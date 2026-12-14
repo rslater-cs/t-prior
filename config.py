@@ -36,6 +36,7 @@ CONFIG_SECTIONS = {
     "model": {
         "block_size": "block_size", "prior_len": "prior_len", "d_model": "d_model",
         "n_blocks": "n_blocks", "n_heads": "n_heads", "dropout": "dropout",
+        "attn_include_x": "attn_include_x",
     },
     "train": {
         "epochs": "epochs", "batch_size": "batch_size", "num_workers": "num_workers",
@@ -135,6 +136,8 @@ def make_config(overrides, saved=None):
                 raise ValueError(f"{key} must be a finite nonnegative number")
         elif key in STRINGS and (not isinstance(value, str) or not value.strip()):
             raise ValueError(f"{key} must be a nonempty string")
+    if type(config["attn_include_x"]) is not bool:
+        raise ValueError("attn_include_x must be true or false")
     if config["dataset_files"] is not None and not isinstance(config["dataset_files"], dict):
         raise ValueError("dataset_files must map split names to paths, globs, or URLs")
     if not -(2**63) <= config["seed"] < 2**64:
@@ -159,6 +162,8 @@ def parse_config():
             parser.add_argument(flag, "--output-dir", dest=key, default=argparse.SUPPRESS)
         else:
             value_type = int if key in INTS | OPTIONAL_INTS else float if key in FLOATS else str
+            if key == "attn_include_x":
+                value_type = lambda value: yaml.safe_load(value)
             if key == "dataset_files":
                 value_type = yaml.safe_load
             parser.add_argument(flag, type=value_type, default=argparse.SUPPRESS)
