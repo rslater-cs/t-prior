@@ -19,7 +19,7 @@ from model import PriorTransformer
 
 st.set_page_config(page_title="transformer-prior inspector", layout="wide")
 st.title("transformer-prior inspector")
-st.caption("Inspect learned prior parameters, per-head attention, and arbitrary module activations.")
+st.caption("Inspect learned prior parameters, post-softmax per-head attention, and module activations.")
 
 
 def first_tensor(value):
@@ -230,12 +230,14 @@ if st.button("Run forward pass", type="primary", disabled=not bool(x_ids)):
         for handle in handles:
             handle.remove()
         attentions = [b.last_attention_weights.detach().cpu() for b in model.blocks]
+        key_masses = [b.last_key_mass.detach().cpu() for b in model.blocks]
         for block in model.blocks:
             block.capture_attention = False
         activations["learned_prior_parameter"] = active_prior.detach().cpu()
         st.session_state.inspect_result = {
             "activations": activations,
             "attention": attentions,
+            "key_mass": key_masses,
             "logits": logits.detach().cpu(),
             "x_ids": list(x_ids),
             "x_tokens": tokenizer.convert_ids_to_tokens(x_ids),
@@ -262,15 +264,26 @@ with c1:
 with c2:
     head = st.selectbox("Attention head", range(result["attention"][layer].shape[1]),
                         format_func=lambda i: f"Head {i}")
+scale_by_key_mass = st.checkbox(
+    "Scale post-softmax attention by projected key-vector norm",
+    value=False,
+    help="Multiplies each post-softmax attention weight by the L2 norm of its projected key for this head.",
+)
 attn = result["attention"][layer][0, head]
+if scale_by_key_mass:
+    attn = attn * result["key_mass"][layer][0, head].unsqueeze(0)
 x_labels = ([*result["x_tokens"]] if cfg.get("attn_include_x", True) else []) + [
     f"P[{i}]" for i in range(result["prior"].shape[0])
 ]
-show_heatmap(attn, f"Block {layer} · Head {head}", x_labels=x_labels,
+view_name = "Post-softmax attention × key norm" if scale_by_key_mass else "Post-softmax attention"
+show_heatmap(attn, f"{view_name} · Block {layer} · Head {head}", x_labels=x_labels,
              y_labels=result["x_tokens"])
-st.caption("Rows are query positions in X. Columns are causal X keys followed by all learned-prior slots."
-           if cfg.get("attn_include_x", True) else
-           "Rows are query positions in X. Columns are learned-prior slots only.")
+if scale_by_key_mass:
+    st.caption("Post-softmax attention probabilities multiplied by projected key-vector L2 norm. Future X positions remain zero. Rows are query positions in X; columns are the available keys.")
+else:
+    st.caption("Post-softmax attention probabilities. Future X positions are masked to zero. Rows are query positions in X; columns are causal X keys followed by all learned-prior slots."
+               if cfg.get("attn_include_x", True) else
+               "Post-softmax attention probabilities. Rows are query positions in X; columns are learned-prior slots only.")
 
 st.subheader("4. Activation explorer")
 names = list(result["activations"].keys())

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 
 class PriorAttentionBlock(nn.Module):
@@ -29,21 +30,26 @@ class PriorAttentionBlock(nn.Module):
         self.attn_include_x = attn_include_x
         self.capture_attention = False
         self.last_attention_weights: torch.Tensor | None = None
+        self.last_key_mass: torch.Tensor | None = None
 
     def forward(self, x: torch.Tensor, prior: torch.Tensor) -> torch.Tensor:
         # x: [B,T,D], prior: [B,S,D]
         b, t, _ = x.shape
         q = self.norm_attn(x)
+        # Normalize each learned slot to the same feature scale as the input
+        # memory. This keeps the unconstrained prior parameter from growing
+        # merely to compensate for a key/value scale mismatch.
+        normalized_prior = F.layer_norm(prior, (prior.shape[-1],))
         if self.attn_include_x:
-            s = prior.shape[1]
-            memory = torch.cat((q, prior), dim=1)
+            s = normalized_prior.shape[1]
+            memory = torch.cat((q, normalized_prior), dim=1)
             # Current-sequence keys are causal. All learned-prior keys are visible.
             attn_mask = torch.zeros((t, t + s), dtype=torch.bool, device=x.device)
             attn_mask[:, :t] = torch.triu(
                 torch.ones((t, t), dtype=torch.bool, device=x.device), diagonal=1
             )
         else:
-            memory = prior
+            memory = normalized_prior
             attn_mask = None
 
         attended, weights = self.attn(
@@ -57,6 +63,23 @@ class PriorAttentionBlock(nn.Module):
         self.last_attention_weights = (
             weights.detach() if self.capture_attention else None
         )
+        if self.capture_attention:
+            # Match MultiheadAttention's key projection, then measure each
+            # projected key per head for the analysis UI.
+            embed_dim = self.attn.embed_dim
+            key_weight = self.attn.in_proj_weight[embed_dim:2 * embed_dim]
+            key_bias = (
+                None if self.attn.in_proj_bias is None
+                else self.attn.in_proj_bias[embed_dim:2 * embed_dim]
+            )
+            projected_keys = F.linear(memory, key_weight, key_bias)
+            head_dim = embed_dim // self.attn.num_heads
+            projected_keys = projected_keys.reshape(
+                b, memory.shape[1], self.attn.num_heads, head_dim
+            )
+            self.last_key_mass = projected_keys.norm(dim=-1).transpose(1, 2).detach()
+        else:
+            self.last_key_mass = None
         x = x + self.dropout(attended)
         x = x + self.mlp(self.norm_mlp(x))
         return x
